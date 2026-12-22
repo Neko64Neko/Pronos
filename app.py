@@ -823,7 +823,7 @@ if st.session_state.onglet_actif == "🏉":
                 except Exception as e:
                     st.error(f"Erreur lors du chargement des questions bonus : {e}")
 
-            # 7.2.2 - SECTION MATCHS OUVERTS
+                # 7.2.2 - SECTION MATCHS OUVERTS
                 st.markdown('<div style="height: 1px; background-color: #cbd5e1; margin: 25px auto 15px auto; width: calc(100% - 40px);"></div>', unsafe_allow_html=True)
                 st.subheader("🏉 Liste des Matchs")
             
@@ -876,28 +876,44 @@ if st.session_state.onglet_actif == "🏉":
                     return get_nom_affiche(equipe)
             
                 try:
-                    matchs_potentiels = supabase.table("Matchs").select("*").neq("statut", "Ended").execute().data
-                    matchs_visibles = []
-                    
                     droits_admin_totalement_actifs = (
-                        st.session_state.is_admin 
-                        and st.session_state.get('mode_admin_actif', False) 
+                        st.session_state.is_admin
+                        and st.session_state.get('mode_admin_actif', False)
                         and st.session_state.get('mode_admin_pronos', False)
                     )
-                    
+
+                    statuts_termines = {"ended", "ft", "finished", "closed"}
+
+                    query_matchs = supabase.table("Matchs").select("*")
+                    if not droits_admin_totalement_actifs:
+                        query_matchs = query_matchs.not_.in_("statut", ["Ended", "FT", "finished"])
+                    matchs_potentiels = query_matchs.execute().data
+
+                    matchs_visibles = []
                     paris_tz = pytz.timezone("Europe/Paris")
-                    
+                    maintenant_naif = maintenant_paris.replace(tzinfo=None)
+
                     if matchs_potentiels:
                         for m in matchs_potentiels:
+                            statut_norm = str(m.get("statut") or "").strip().lower()
+                            est_termine = statut_norm in statuts_termines
+
+                            # Un match terminé n'est visible/pronosticable que si l'option admin est active
+                            if est_termine and not droits_admin_totalement_actifs:
+                                continue
+
                             try:
                                 date_clean = m['date_match'].replace("Z", "+00:00")
                                 dt_match_utc = datetime.fromisoformat(date_clean)
                                 dt_match_paris = dt_match_utc.astimezone(paris_tz)
-                                
-                                if maintenant_paris.replace(tzinfo=None) < dt_match_paris.replace(tzinfo=None) or droits_admin_totalement_actifs:
+                                est_futur = maintenant_naif < dt_match_paris.replace(tzinfo=None)
+
+                                if est_futur or droits_admin_totalement_actifs:
+                                    m["_est_termine"] = est_termine
                                     matchs_visibles.append(m)
                             except Exception:
-                                if m['statut'] == "NS" or droits_admin_totalement_actifs:
+                                if m.get('statut') == "NS" or droits_admin_totalement_actifs:
+                                    m["_est_termine"] = est_termine
                                     matchs_visibles.append(m)
             
                     if matchs_visibles:
@@ -943,7 +959,14 @@ if st.session_state.onglet_actif == "🏉":
                                     date_affiche = formater_date_paris(m['date_match'])
                                     match_commence = maintenant_paris_local.replace(tzinfo=None) >= dt_match_paris.replace(tzinfo=None)
                                     
-                                    if match_commence:
+                                    if m.get("_est_termine"):
+                                        st.markdown(
+                                            f"<div style='text-align: center; color: #991b1b; background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 4px 8px; font-size: 0.88em; font-weight: bold; margin-bottom: 10px;'>"
+                                            f"🏁 Match terminé ({m.get('score_dom', 0)} - {m.get('score_ext', 0)}) — Saisie rétroactive Admin"
+                                            f"</div>",
+                                            unsafe_allow_html=True,
+                                        )
+                                    elif match_commence:
                                         if droits_admin_actifs:
                                             st.markdown(f"<div style='text-align: center; color: #b7791f; font-size: 0.9em; font-weight: bold; margin-bottom: 10px;'>⚠️ Match commencé ({date_affiche}) - Autorisé (Admin)</div>", unsafe_allow_html=True)
                                         else:
