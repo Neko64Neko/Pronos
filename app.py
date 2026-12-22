@@ -402,30 +402,48 @@ else:
         seuil_ose_cfg = 3
         pts_v_ose_cfg = 2.0
         pts_e_ose_cfg = 1.0
-    
+
     def est_un_nul(val):
         if not val:
             return False
         val_str = str(val).strip().lower()
         return val_str in ["draw", "match nul", "nul", "n", "x", "egalite", "égalité"]
-    
+
+    statuts_termines_calcul = {"ended", "ft", "finished", "closed"}
+
     try:
         tous_les_joueurs = supabase.table("Joueurs").select("*").execute().data or []
         pronostics_tous = supabase.table("Pronostics").select("*").execute().data or []
-        matchs_comptabilises = supabase.table("Matchs").select("*").not_.is_("score_dom", "null").execute().data or []
+        matchs_bruts = (
+            supabase.table("Matchs")
+            .select("*")
+            .not_.is_("score_dom", "null")
+            .not_.is_("score_ext", "null")
+            .execute()
+            .data or []
+        )
         questions_bonus = supabase.table("Questions_Bonus").select("*").execute().data or []
         reponses_bonus = supabase.table("Réponses_Questions").select("*").execute().data or []
-    
+
+        # Ne comptabiliser que les matchs réellement terminés
+        matchs_comptabilises = [
+            m for m in matchs_bruts
+            if str(m.get("statut") or "").strip().lower() in statuts_termines_calcul
+        ]
+
         dict_matchs = {m['id']: m for m in matchs_comptabilises}
-        dict_reponses_bonus = {(r['user_id'], r['question_id']): r.get('reponse_joueur', '').strip().lower() for r in reponses_bonus}
-        
+        dict_reponses_bonus = {
+            (r['user_id'], r['question_id']): str(r.get('reponse_joueur') or '').strip().lower()
+            for r in reponses_bonus
+        }
+
         dict_points_bonus = {}
         for q in questions_bonus:
             brut_pts = q.get('points_bonus') if q.get('points_bonus') is not None else q.get('points', 0)
             rep_corr = str(q.get('reponse_correcte') or '').strip().lower()
             mapping_points = {}
             pts_fixe_defaut = 0.0
-            
+
             if isinstance(brut_pts, str) and (":" in brut_pts or ";" in brut_pts):
                 for p in brut_pts.split(";"):
                     if ":" in p:
@@ -440,7 +458,7 @@ else:
                 except ValueError:
                     pts_fixe_defaut = 0.0
             dict_points_bonus[q['id']] = (pts_fixe_defaut, mapping_points, rep_corr)
-    
+
         scores_calculateurs = {}
         for j in tous_les_joueurs:
             j_id = j['id']
@@ -454,7 +472,7 @@ else:
                 "ecarts": 0,
                 "bonus": 0
             }
-    
+
         # Calcul des points matchs (avec dédoublonnage par utilisateur et par match)
         pronos_par_match = {}
         for pr in pronostics_tous:
@@ -464,17 +482,17 @@ else:
                 if m_id not in pronos_par_match:
                     pronos_par_match[m_id] = {}
                 pronos_par_match[m_id][u_id] = pr
-    
+
         for m_id, match in dict_matchs.items():
             sc_dom = match.get('score_dom')
             sc_ext = match.get('score_ext')
             if sc_dom is None or sc_ext is None:
                 continue
-    
+
             vrai_gagnant = "home" if sc_dom > sc_ext else ("away" if sc_dom < sc_ext else "draw")
-            vrai_est_nul = est_un_nul(vrai_gagnant) or (sc_dom == sc_ext)
+            vrai_est_nul = (sc_dom == sc_ext)
             vrai_ecart_points = abs(sc_dom - sc_ext)
-    
+
             if vrai_ecart_points <= 6: vraie_tranche = "1-6"
             elif vrai_ecart_points <= 10: vraie_tranche = "7-10"
             elif vrai_ecart_points <= 15: vraie_tranche = "11-15"
@@ -483,26 +501,26 @@ else:
             elif vrai_ecart_points <= 40: vraie_tranche = "31-40"
             elif vrai_ecart_points <= 50: vraie_tranche = "41-50"
             else: vraie_tranche = "51+"
-    
+
             pronos_ce_match = list(pronos_par_match.get(m_id, {}).values())
             mises_gagnant = sum(
-                1 for pr in pronos_ce_match 
+                1 for pr in pronos_ce_match
                 if (vrai_est_nul and est_un_nul(pr.get('gagnant_prevu'))) or (not vrai_est_nul and pr.get('gagnant_prevu') == vrai_gagnant)
             )
-    
+
             for p in pronos_ce_match:
                 j_id = p['user_id']
                 if j_id not in scores_calculateurs:
                     continue
-    
+
                 p_gagnant = p.get('gagnant_prevu')
                 p_est_nul = est_un_nul(p_gagnant)
                 a_bon_vainqueur = (vrai_est_nul and p_est_nul) or (not vrai_est_nul and p_gagnant == vrai_gagnant)
-    
+
                 if a_bon_vainqueur:
                     a_bon_ecart = True if vrai_est_nul else (p.get('ecart_prevu') == vraie_tranche)
-                    is_ose = mises_gagnant <= seuil_ose_cfg
-    
+                    is_ose = (mises_gagnant > 0) and (mises_gagnant <= seuil_ose_cfg)
+
                     points_ce_match = float(pts_gagnant_cfg)
                     if is_ose:
                         points_ce_match += float(pts_v_ose_cfg)
@@ -510,38 +528,34 @@ else:
                         points_ce_match += float(pts_ecart_cfg)
                         if is_ose:
                             points_ce_match += float(pts_e_ose_cfg)
-    
+
                     scores_calculateurs[j_id]["score_live"] += points_ce_match
-    
-                    if j_id == st.session_state.user_id:
-                        scores_calculateurs[j_id]["vainqueurs"] += 1
-                        if a_bon_ecart:
-                            scores_calculateurs[j_id]["ecarts"] += 1
-    
-        # Calcul des points questions bonus
-            for (j_id, q_id), rep_joueur in dict_reponses_bonus.items():
-                if j_id in scores_calculateurs and q_id in dict_points_bonus:
-                    pts_fixe_defaut, mapping_points, rep_officielle = dict_points_bonus[q_id]
-                    pts_attribues = 0.0
-        
-                    # Sécurité renforcée : on n'attribue des points que si une réponse officielle est explicitement renseignée
-                    if rep_officielle and rep_officielle != "":
-                        if mapping_points:
-                            for cle_map, val_pts in mapping_points.items():
-                                if cle_map == rep_joueur:
-                                    pts_attribues = val_pts
-                                    break
-                        elif rep_joueur == rep_officielle:
-                            pts_attribues = pts_fixe_defaut
-        
-                    if pts_attribues > 0:
-                        scores_calculateurs[j_id]["score_live"] += pts_attribues
-                        if j_id == st.session_state.user_id:
-                            scores_calculateurs[j_id]["bonus"] += pts_attribues
-    
+                    scores_calculateurs[j_id]["vainqueurs"] += 1
+                    if a_bon_ecart:
+                        scores_calculateurs[j_id]["ecarts"] += 1
+
+        # Calcul des points questions bonus (HORS de la boucle des matchs)
+        for (j_id, q_id), rep_joueur in dict_reponses_bonus.items():
+            if j_id in scores_calculateurs and q_id in dict_points_bonus:
+                pts_fixe_defaut, mapping_points, rep_officielle = dict_points_bonus[q_id]
+                pts_attribues = 0.0
+
+                if rep_officielle and rep_officielle != "":
+                    if mapping_points:
+                        for cle_map, val_pts in mapping_points.items():
+                            if cle_map == rep_joueur:
+                                pts_attribues = val_pts
+                                break
+                    elif rep_joueur == rep_officielle:
+                        pts_attribues = pts_fixe_defaut
+
+                if pts_attribues > 0:
+                    scores_calculateurs[j_id]["score_live"] += pts_attribues
+                    scores_calculateurs[j_id]["bonus"] += pts_attribues
+
         tous_les_joueurs_ordonnes = list(scores_calculateurs.values())
         tous_les_joueurs_ordonnes.sort(key=lambda x: (-x["score_live"], x["pseudo"].lower()))
-    
+
     except Exception as e:
         st.error(f"Erreur lors du calcul global des scores : {e}")
         tous_les_joueurs_ordonnes = []
