@@ -679,7 +679,7 @@ if st.session_state.onglet_actif == "🏉":
         # Si l'utilisateur est admin, on lui affiche le bouton ON/OFF en haut de la page
         if st.session_state.is_admin:
             st.session_state.mode_admin_pronos = st.toggle(
-                "🧙‍♂️ Activer le Mode Admin (permet de pronostiquer pour un autre joueur)", 
+                "🧙‍♂️ Activer le Mode Admin", 
                 value=st.session_state.mode_admin_pronos
             )
             
