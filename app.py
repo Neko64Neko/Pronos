@@ -852,8 +852,8 @@ else:
 
         # --- Sous-onglet 2 : Vue globale par journée ---
         with tab_gen_journees:
-            st.subheader("📅 Points par journée (Top 3 / Flop 3 ex-aequo inclus)")
-            st.caption("Vert : meilleurs scores de la journée (ex-aequo inclus) · Rouge : moins bons scores · Ligne surlignée : votre profil.")
+            st.subheader("📅 Points par journée ")
+            st.caption("Vert : meilleurs scores de la journée· Rouge : moins bons scores ·)
 
             if not tous_les_joueurs_ordonnes:
                 st.info("Aucun joueur disponible.")
