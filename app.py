@@ -450,15 +450,29 @@ else:
 
     try:
         tous_les_joueurs = supabase.table("Joueurs").select("*").execute().data or []
-        pronostics_tous = supabase.table("Pronostics").select("*").execute().data or []
-        matchs_bruts = (
-            supabase.table("Matchs")
-            .select("*")
-            .not_.is_("score_dom", "null")
-            .not_.is_("score_ext", "null")
-            .execute()
-            .data or []
-        )
+        def fetch_all_rows(table_name, page_size=1000):
+            rows = []
+            offset = 0
+            while True:
+                chunk = (
+                    supabase.table(table_name)
+                    .select("*")
+                    .order("id")
+                    .range(offset, offset + page_size - 1)
+                    .execute()
+                    .data or []
+                )
+                rows.extend(chunk)
+                if len(chunk) < page_size:
+                    break
+                offset += page_size
+            return rows
+
+        pronostics_tous = fetch_all_rows("Pronostics")
+        matchs_bruts = [
+            m for m in fetch_all_rows("Matchs")
+            if m.get("score_dom") is not None and m.get("score_ext") is not None
+        ]
         questions_bonus = supabase.table("Questions_Bonus").select("*").execute().data or []
         reponses_bonus = supabase.table("Réponses_Questions").select("*").execute().data or []
 
