@@ -916,27 +916,31 @@ else:
                 if not journees_triees:
                     st.info("Aucune journée comptabilisée pour le moment.")
                 else:
-                    # 2. Calcul des seuils Top 3 / Flop 3 par journée (ex-aequo inclus)
+                    # 2. Calcul des seuils Top 3 / Flop 3 par JOUEURS (ex-aequo inclus sur la frontière)
                     top_seuils = {}
                     flop_seuils = {}
                     for j_num in journees_triees:
-                        vals = sorted(
-                            [points_journee_joueur.get((j_num, j["id"]), 0.0) for j in tous_les_joueurs_ordonnes],
+                        vals_desc = sorted(
+                            [round(points_journee_joueur.get((j_num, j["id"]), 0.0), 2) for j in tous_les_joueurs_ordonnes],
                             reverse=True,
                         )
-                        distinct_desc = []
-                        for v in vals:
-                            if not distinct_desc or abs(v - distinct_desc[-1]) > 1e-9:
-                                distinct_desc.append(v)
+                        n_j = len(vals_desc)
+                        if n_j == 0:
+                            top_seuils[j_num] = None
+                            flop_seuils[j_num] = None
+                            continue
 
-                        top_vals = distinct_desc[:3]
-                        flop_vals = distinct_desc[-3:] if len(distinct_desc) >= 3 else distinct_desc
+                        seuil_top = vals_desc[min(2, n_j - 1)]
+                        seuil_flop = vals_desc[max(0, n_j - 3)]
 
-                        top_set = set(top_vals)
-                        flop_set = {v for v in flop_vals if v not in top_set}
+                        if n_j <= 3:
+                            seuil_flop = None
+                        elif seuil_flop >= seuil_top:
+                            inferieurs = [v for v in vals_desc if v < seuil_top]
+                            seuil_flop = inferieurs[max(0, len(inferieurs) - 3)] if inferieurs else None
 
-                        top_seuils[j_num] = top_set
-                        flop_seuils[j_num] = flop_set
+                        top_seuils[j_num] = seuil_top
+                        flop_seuils[j_num] = seuil_flop
 
                     # 3. Rendu HTML compact (police noire sur # et Joueur)
                     headers_html = (
@@ -971,11 +975,14 @@ else:
                             cell_color = "#0f172a"
                             cell_weight = "700" if est_moi else "500"
 
-                            if val in top_seuils[j_num]:
+                            seuil_top = top_seuils[j_num]
+                            seuil_flop = flop_seuils[j_num]
+
+                            if seuil_top is not None and val >= seuil_top:
                                 cell_bg = "#dcfce7"
                                 cell_color = "#166534"
                                 cell_weight = "700"
-                            elif val in flop_seuils[j_num]:
+                            elif seuil_flop is not None and val <= seuil_flop:
                                 cell_bg = "#fee2e2"
                                 cell_color = "#991b1b"
                                 cell_weight = "700"
@@ -994,7 +1001,6 @@ else:
                         </table>
                     </div>
                     """.replace("\n", ""), unsafe_allow_html=True)
-
 # =====================================================================
 # 7 - CONTENU DE L'ONGLET 2 : PRONOSTICS
 # =====================================================================
