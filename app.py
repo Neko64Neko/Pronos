@@ -390,6 +390,42 @@ else:
 
 
     # 5.8 - CALCUL CENTRALISÉ DES SCORES ET DU CLASSEMENT
+
+        # 5.8.1 - CHARGEMENT FIABLE DU BARÈME DEPUIS CONFIGURATION
+    def _to_float(val, default):
+        try:
+            return float(val) if val is not None else float(default)
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _to_int(val, default):
+        try:
+            return int(val) if val is not None else int(default)
+        except (TypeError, ValueError):
+            return int(default)
+
+    try:
+        cfg_rows = supabase.table("Configuration").select("*").eq("id", "default_config").execute().data or []
+        cfg = cfg_rows[0] if cfg_rows else {}
+
+        pts_gagnant_cfg = _to_float(cfg.get("pts_vainqueur", st.session_state.get("pts_vainqueur")), 1.0)
+        pts_ecart_cfg = _to_float(cfg.get("pts_ecart", st.session_state.get("pts_ecart")), 2.0)
+        seuil_ose_cfg = _to_int(cfg.get("pct_ose", st.session_state.get("pct_ose")), 3)
+        pts_v_ose_cfg = _to_float(cfg.get("pts_v_ose", st.session_state.get("pts_v_ose")), 2.0)
+        pts_e_ose_cfg = _to_float(cfg.get("pts_e_ose", st.session_state.get("pts_e_ose")), 1.0)
+
+        # Synchronisation dans session_state pour le reste de l'app
+        st.session_state["pts_vainqueur"] = pts_gagnant_cfg
+        st.session_state["pts_ecart"] = pts_ecart_cfg
+        st.session_state["pct_ose"] = seuil_ose_cfg
+        st.session_state["pts_v_ose"] = pts_v_ose_cfg
+        st.session_state["pts_e_ose"] = pts_e_ose_cfg
+    except Exception:
+        pts_gagnant_cfg = _to_float(st.session_state.get("pts_vainqueur"), 1.0)
+        pts_ecart_cfg = _to_float(st.session_state.get("pts_ecart"), 2.0)
+        seuil_ose_cfg = _to_int(st.session_state.get("pct_ose"), 3)
+        pts_v_ose_cfg = _to_float(st.session_state.get("pts_v_ose"), 2.0)
+        pts_e_ose_cfg = _to_float(st.session_state.get("pts_e_ose"), 1.0)
     try:
         pts_gagnant_cfg = float(st.session_state.get("pts_vainqueur", 1))
         pts_ecart_cfg = float(st.session_state.get("pts_ecart", 2))
@@ -409,6 +445,7 @@ else:
         val_str = str(val).strip().lower()
         return val_str in ["draw", "match nul", "nul", "n", "x", "egalite", "égalité"]
 
+    # Statuts retenus pour le calcul (sera étendu aux statuts LIVE à l'Étape 4)
     statuts_termines_calcul = {"ended", "ft", "finished", "closed"}
 
     try:
@@ -425,7 +462,7 @@ else:
         questions_bonus = supabase.table("Questions_Bonus").select("*").execute().data or []
         reponses_bonus = supabase.table("Réponses_Questions").select("*").execute().data or []
 
-        # Ne comptabiliser que les matchs réellement terminés
+        # Filtre strict : uniquement les matchs réellement terminés
         matchs_comptabilises = [
             m for m in matchs_bruts
             if str(m.get("statut") or "").strip().lower() in statuts_termines_calcul
@@ -470,19 +507,18 @@ else:
                 "points_manuels": pts_manuels,
                 "vainqueurs": 0,
                 "ecarts": 0,
-                "bonus": 0
+                "bonus": 0.0
             }
 
-        # Calcul des points matchs (avec dédoublonnage par utilisateur et par match)
+        # Dédoublonnage des pronostics par (match_id, user_id)
         pronos_par_match = {}
         for pr in pronostics_tous:
             m_id = pr.get('match_id')
             u_id = pr.get('user_id')
             if m_id and u_id:
-                if m_id not in pronos_par_match:
-                    pronos_par_match[m_id] = {}
-                pronos_par_match[m_id][u_id] = pr
+                pronos_par_match.setdefault(m_id, {})[u_id] = pr
 
+        # --- CALCUL DES POINTS MATCHS ---
         for m_id, match in dict_matchs.items():
             sc_dom = match.get('score_dom')
             sc_ext = match.get('score_ext')
@@ -505,7 +541,8 @@ else:
             pronos_ce_match = list(pronos_par_match.get(m_id, {}).values())
             mises_gagnant = sum(
                 1 for pr in pronos_ce_match
-                if (vrai_est_nul and est_un_nul(pr.get('gagnant_prevu'))) or (not vrai_est_nul and pr.get('gagnant_prevu') == vrai_gagnant)
+                if (vrai_est_nul and est_un_nul(pr.get('gagnant_prevu')))
+                or (not vrai_est_nul and pr.get('gagnant_prevu') == vrai_gagnant)
             )
 
             for p in pronos_ce_match:
@@ -521,20 +558,20 @@ else:
                     a_bon_ecart = True if vrai_est_nul else (p.get('ecart_prevu') == vraie_tranche)
                     is_ose = (mises_gagnant > 0) and (mises_gagnant <= seuil_ose_cfg)
 
-                    points_ce_match = float(pts_gagnant_cfg)
+                    points_ce_match = pts_gagnant_cfg
                     if is_ose:
-                        points_ce_match += float(pts_v_ose_cfg)
+                        points_ce_match += pts_v_ose_cfg
                     if a_bon_ecart:
-                        points_ce_match += float(pts_ecart_cfg)
+                        points_ce_match += pts_ecart_cfg
                         if is_ose:
-                            points_ce_match += float(pts_e_ose_cfg)
+                            points_ce_match += pts_e_ose_cfg
 
                     scores_calculateurs[j_id]["score_live"] += points_ce_match
                     scores_calculateurs[j_id]["vainqueurs"] += 1
                     if a_bon_ecart:
                         scores_calculateurs[j_id]["ecarts"] += 1
 
-        # Calcul des points questions bonus (HORS de la boucle des matchs)
+        # --- CALCUL DES POINTS QUESTIONS BONUS (HORS de la boucle des matchs) ---
         for (j_id, q_id), rep_joueur in dict_reponses_bonus.items():
             if j_id in scores_calculateurs and q_id in dict_points_bonus:
                 pts_fixe_defaut, mapping_points, rep_officielle = dict_points_bonus[q_id]
