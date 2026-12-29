@@ -726,109 +726,272 @@ else:
 # =====================================================================
     if st.session_state.onglet_actif == "📊":
         st.markdown(f"### 🏉 Bienvenue sur ton tableau de bord, **{st.session_state.pseudo}** !")
-        
-        stats_joueur_connecte = scores_calculateurs.get(st.session_state.user_id, {"score_live": 0, "points_manuels": 0, "vainqueurs": 0, "ecarts": 0})
-        
-        # Calcul spécifique des pronos osés pour les compteurs visuels du joueur connecté
-        stats_oses = 0
-        try:
-            pronos_joueur = [p for p in pronostics_tous if p['user_id'] == st.session_state.user_id]
-            for p in pronos_joueur:
-                m_id = p['match_id']
-                if m_id in dict_matchs:
-                    match = dict_matchs[m_id]
-                    sd, se = match.get('score_dom'), match.get('score_ext')
-                    if sd is not None and se is not None:
-                        vg = "home" if sd > se else ("away" if sd < se else "draw")
-                        vrai_ecart_points = abs(sd - se)
-                        vraie_tranche_m = "1-6" if vrai_ecart_points <= 6 else ("7-10" if vrai_ecart_points <= 10 else ("11-15" if vrai_ecart_points <= 15 else ("16-20" if vrai_ecart_points <= 20 else ("21-30" if vrai_ecart_points <= 30 else ("31-40" if vrai_ecart_points <= 40 else ("41-50" if vrai_ecart_points <= 50 else "51+"))))))
-                        
-                        if p['gagnant_prevu'] == vg:
-                            pronos_m = [pr for pr in pronostics_tous if pr['match_id'] == m_id]
-                            nb_gagnants = sum(1 for pm in pronos_m if pm['gagnant_prevu'] == vg)
-                            if nb_gagnants <= seuil_ose_cfg:
-                                stats_oses += 1
-                                if p['ecart_prevu'] == vraie_tranche_m and vg != "draw":
+
+        tab_gen_classement, tab_gen_journees = st.tabs(["🏆 Classement actuel", "📅 Par journée"])
+
+        # --- Sous-onglet 1 : Vue et informations actuelles ---
+        with tab_gen_classement:
+            stats_joueur_connecte = scores_calculateurs.get(
+                st.session_state.user_id,
+                {"score_live": 0, "points_manuels": 0, "vainqueurs": 0, "ecarts": 0},
+            )
+
+            # Calcul spécifique des pronos osés pour les compteurs visuels du joueur connecté
+            stats_oses = 0
+            try:
+                pronos_joueur = [p for p in pronostics_tous if p['user_id'] == st.session_state.user_id]
+                for p in pronos_joueur:
+                    m_id = p['match_id']
+                    if m_id in dict_matchs:
+                        match = dict_matchs[m_id]
+                        sd, se = match.get('score_dom'), match.get('score_ext')
+                        if sd is not None and se is not None:
+                            vg = "home" if sd > se else ("away" if sd < se else "draw")
+                            vrai_ecart_points = abs(sd - se)
+                            vraie_tranche_m = (
+                                "1-6" if vrai_ecart_points <= 6
+                                else ("7-10" if vrai_ecart_points <= 10
+                                else ("11-15" if vrai_ecart_points <= 15
+                                else ("16-20" if vrai_ecart_points <= 20
+                                else ("21-30" if vrai_ecart_points <= 30
+                                else ("31-40" if vrai_ecart_points <= 40
+                                else ("41-50" if vrai_ecart_points <= 50 else "51+"))))))
+                            )
+                            if p['gagnant_prevu'] == vg:
+                                pronos_m = [pr for pr in pronostics_tous if pr['match_id'] == m_id]
+                                nb_gagnants = sum(1 for pm in pronos_m if pm['gagnant_prevu'] == vg)
+                                if nb_gagnants <= seuil_ose_cfg:
                                     stats_oses += 1
-        except Exception:
-            pass
-    
-        rang_joueur = "-"
-        for idx, j in enumerate(tous_les_joueurs_ordonnes):
-            if j['id'] == st.session_state.user_id:
-                rang_joueur = idx + 1
-                break
-    
-        suffixe = "er" if rang_joueur == 1 else "e"
-        score_affiche = stats_joueur_connecte["score_live"]
-        score_affiche = int(score_affiche) if isinstance(score_affiche, float) and score_affiche.is_integer() else score_affiche
-        
-        # --- BLOC DES COMPTEURS VISUELS ---
-        st.markdown(f"""
-        <div style="background-color: #f0f4f8; border-radius: 16px; padding: 15px; border: 1px solid #d3e2f2; margin-bottom: 25px;">
-            <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px;">
-                <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 90px; max-width: 110px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
-                    <span style="color: #627d98; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">🏆 Rang</span>
-                    <span style="color:#1e3a8a; font-size: 26px; font-weight: 900;">{rang_joueur}{suffixe}</span>
-                    <span style="display:block; font-size:10px; color:#627d98;">/{len(tous_les_joueurs_ordonnes)}</span>
-                </div>
-                <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 90px; max-width: 110px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
-                    <span style="color: #627d98; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">🎯 Points </span>
-                    <span style="color:#1e3a8a; font-size: 26px; font-weight: 900;">{score_affiche}</span>
-                    <span style="display:block; font-size:10px; color:#627d98;">pts</span>
-                </div>
-                <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 100px; max-width: 120px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
-                    <span style="color: #43a047; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">✅ Vainqueurs</span>
-                    <span style="color: #43a047; font-size: 32px; font-weight: 900;">{stats_joueur_connecte["vainqueurs"]}</span>
-                </div>
-                <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 100px; max-width: 120px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
-                    <span style="color: #0a3613; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">⭐ Bon Écart</span>
-                    <span style="color: #0a3613; font-size: 32px; font-weight: 900;">{stats_joueur_connecte["ecarts"]}</span>
-                </div>
-                <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 100px; max-width: 120px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
-                    <span style="color: #b7791f; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">🔥 Osés</span>
-                    <span style="color: #b7791f; font-size: 32px; font-weight: 900;">{stats_oses}</span>
-                </div>
-            </div>
-        </div>
-        """.replace("\n", ""), unsafe_allow_html=True)
-    
-        # --- TABLEAU DU CLASSEMENT GÉNÉRAL ---
-        st.subheader(" 🏆 Classement")
-        if tous_les_joueurs_ordonnes:
-            lignes_html = ""
-            for index, joueur in enumerate(tous_les_joueurs_ordonnes):
-                rang = index + 1
-                prefixe_rang = "🥇 1er" if rang == 1 else ("🥈 2e" if rang == 2 else ("🥉 3e" if rang == 3 else f"{rang}e"))
-                
-                if joueur['id'] == st.session_state.user_id:
-                    style_ligne = "background-color: #cbd5e1; font-weight: bold; border-left: 5px solid #1e3a8a; color: #000000;"
-                    pseudo_affiche = f"{joueur['pseudo']} "
-                else:
-                    style_ligne = "color: #2d3748;"
-                    pseudo_affiche = joueur['pseudo']
-                
-                sc_j = joueur["score_live"]
-                pts_m = int(joueur["points_manuels"] or 0)
-                sc_j_affiche = int(sc_j) if isinstance(sc_j, float) and sc_j.is_integer() else sc_j
-                
-                if pts_m != 0:
-                    pts_m_str = f" ({pts_m:+d} 🎁)"
-                    points_cellule = f"<b>{sc_j_affiche}</b> <span style='font-size: 11px; color: #d97706; font-weight: normal;'>{pts_m_str}</span>"
-                else:
-                    points_cellule = f"<b>{sc_j_affiche}</b>"
-                
-                lignes_html += f'<tr style="{style_ligne} border-bottom: 1px solid #e2e8f0;"><td style="padding: 12px; text-align: right; color: inherit;">{prefixe_rang}</td><td style="padding: 12px; text-align: left; color: inherit;">{pseudo_affiche}</td><td style="padding: 12px; text-align: center; color: #000000;">{points_cellule}</td></tr>'
-            
+                                    if p['ecart_prevu'] == vraie_tranche_m and vg != "draw":
+                                        stats_oses += 1
+            except Exception:
+                pass
+
+            rang_joueur = "-"
+            for idx, j in enumerate(tous_les_joueurs_ordonnes):
+                if j['id'] == st.session_state.user_id:
+                    rang_joueur = idx + 1
+                    break
+
+            suffixe = "er" if rang_joueur == 1 else "e"
+            score_affiche = stats_joueur_connecte["score_live"]
+            score_affiche = int(score_affiche) if isinstance(score_affiche, float) and score_affiche.is_integer() else score_affiche
+
+            # --- BLOC DES COMPTEURS VISUELS ---
             st.markdown(f"""
-            <div style="background-color: #f8fafc; border-radius: 12px; padding: 15px; border: 1px solid #e2e8f0;">
-                <table style="width: 100%; border-collapse: collapse; font-family: sans-serif; color: #2d3748;">
-                    <tbody>{lignes_html}</tbody>
-                </table>
+            <div style="background-color: #f0f4f8; border-radius: 16px; padding: 15px; border: 1px solid #d3e2f2; margin-bottom: 25px;">
+                <div style="display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 90px; max-width: 110px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+                        <span style="color: #627d98; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">🏆 Rang</span>
+                        <span style="color:#1e3a8a; font-size: 26px; font-weight: 900;">{rang_joueur}{suffixe}</span>
+                        <span style="display:block; font-size:10px; color:#627d98;">/{len(tous_les_joueurs_ordonnes)}</span>
+                    </div>
+                    <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 90px; max-width: 110px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+                        <span style="color: #627d98; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">🎯 Points </span>
+                        <span style="color:#1e3a8a; font-size: 26px; font-weight: 900;">{score_affiche}</span>
+                        <span style="display:block; font-size:10px; color:#627d98;">pts</span>
+                    </div>
+                    <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 100px; max-width: 120px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+                        <span style="color: #43a047; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">✅ Vainqueurs</span>
+                        <span style="color: #43a047; font-size: 32px; font-weight: 900;">{stats_joueur_connecte["vainqueurs"]}</span>
+                    </div>
+                    <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 100px; max-width: 120px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+                        <span style="color: #0a3613; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">⭐ Bon Écart</span>
+                        <span style="color: #0a3613; font-size: 32px; font-weight: 900;">{stats_joueur_connecte["ecarts"]}</span>
+                    </div>
+                    <div style="background-color: #ffffff; border-radius: 10px; padding: 8px; min-width: 100px; max-width: 120px; flex: 1; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+                        <span style="color: #b7791f; font-size: 11px; font-weight: bold; display:block; margin-bottom:2px;">🔥 Osés</span>
+                        <span style="color: #b7791f; font-size: 32px; font-weight: 900;">{stats_oses}</span>
+                    </div>
+                </div>
             </div>
             """.replace("\n", ""), unsafe_allow_html=True)
-        else:
-            st.info("Le classement est vide pour le moment.")
+
+            # --- TABLEAU DU CLASSEMENT GÉNÉRAL ---
+            st.subheader("🏆 Classement")
+            if tous_les_joueurs_ordonnes:
+                lignes_html = ""
+                for index, joueur in enumerate(tous_les_joueurs_ordonnes):
+                    rang = index + 1
+                    prefixe_rang = "🥇 1er" if rang == 1 else ("🥈 2e" if rang == 2 else ("🥉 3e" if rang == 3 else f"{rang}e"))
+
+                    if joueur['id'] == st.session_state.user_id:
+                        style_ligne = "background-color: #cbd5e1; font-weight: bold; border-left: 5px solid #1e3a8a; color: #000000;"
+                        pseudo_affiche = f"{joueur['pseudo']} "
+                    else:
+                        style_ligne = "color: #2d3748;"
+                        pseudo_affiche = joueur['pseudo']
+
+                    sc_j = joueur["score_live"]
+                    pts_m = int(joueur["points_manuels"] or 0)
+                    sc_j_affiche = int(sc_j) if isinstance(sc_j, float) and sc_j.is_integer() else sc_j
+
+                    if pts_m != 0:
+                        pts_m_str = f" ({pts_m:+d} 🎁)"
+                        points_cellule = f"<b>{sc_j_affiche}</b> <span style='font-size: 11px; color: #d97706; font-weight: normal;'>{pts_m_str}</span>"
+                    else:
+                        points_cellule = f"<b>{sc_j_affiche}</b>"
+
+                    lignes_html += (
+                        f'<tr style="{style_ligne} border-bottom: 1px solid #e2e8f0;">'
+                        f'<td style="padding: 12px; text-align: right; color: inherit;">{prefixe_rang}</td>'
+                        f'<td style="padding: 12px; text-align: left; color: inherit;">{pseudo_affiche}</td>'
+                        f'<td style="padding: 12px; text-align: center; color: #000000;">{points_cellule}</td>'
+                        f'</tr>'
+                    )
+
+                st.markdown(f"""
+                <div style="background-color: #f8fafc; border-radius: 12px; padding: 15px; border: 1px solid #e2e8f0;">
+                    <table style="width: 100%; border-collapse: collapse; font-family: sans-serif; color: #2d3748;">
+                        <tbody>{lignes_html}</tbody>
+                    </table>
+                </div>
+                """.replace("\n", ""), unsafe_allow_html=True)
+            else:
+                st.info("Le classement est vide pour le moment.")
+
+        # --- Sous-onglet 2 : Vue globale par journée ---
+        with tab_gen_journees:
+            st.subheader("📅 Points par journée (Top 3 / Flop 3 ex-aequo inclus)")
+            st.caption("Vert : meilleurs scores de la journée (ex-aequo inclus) · Rouge : moins bons scores · Ligne surlignée : votre profil.")
+
+            if not tous_les_joueurs_ordonnes:
+                st.info("Aucun joueur disponible.")
+            else:
+                # 1. Agrégation des points matchs par (journee, user_id) selon le même barème que 5.8
+                points_journee_joueur = {}
+                journees_set = set()
+
+                for m_id, match in dict_matchs.items():
+                    journee = match.get("journee")
+                    if journee is None:
+                        continue
+                    sc_dom = match.get("score_dom")
+                    sc_ext = match.get("score_ext")
+                    if sc_dom is None or sc_ext is None:
+                        continue
+
+                    j_num = int(journee)
+                    journees_set.add(j_num)
+
+                    vrai_gagnant = "home" if sc_dom > sc_ext else ("away" if sc_dom < sc_ext else "draw")
+                    vrai_est_nul = (sc_dom == sc_ext)
+                    ecart_pts = abs(sc_dom - sc_ext)
+
+                    if ecart_pts <= 6: tranche = "1-6"
+                    elif ecart_pts <= 10: tranche = "7-10"
+                    elif ecart_pts <= 15: tranche = "11-15"
+                    elif ecart_pts <= 20: tranche = "16-20"
+                    elif ecart_pts <= 30: tranche = "21-30"
+                    elif ecart_pts <= 40: tranche = "31-40"
+                    elif ecart_pts <= 50: tranche = "41-50"
+                    else: tranche = "51+"
+
+                    pronos_ce_match = list(pronos_par_match.get(m_id, {}).values())
+                    mises_gagnant = sum(
+                        1 for pr in pronos_ce_match
+                        if (vrai_est_nul and est_un_nul(pr.get('gagnant_prevu')))
+                        or (not vrai_est_nul and pr.get('gagnant_prevu') == vrai_gagnant)
+                    )
+                    is_ose = (mises_gagnant > 0) and (mises_gagnant <= seuil_ose_cfg)
+
+                    for p in pronos_ce_match:
+                        u_id = p.get("user_id")
+                        if u_id not in scores_calculateurs:
+                            continue
+                        p_gagnant = p.get("gagnant_prevu")
+                        a_bon_vainqueur = (vrai_est_nul and est_un_nul(p_gagnant)) or (
+                            not vrai_est_nul and p_gagnant == vrai_gagnant
+                        )
+                        if a_bon_vainqueur:
+                            pts = pts_gagnant_cfg + (pts_v_ose_cfg if is_ose else 0.0)
+                            a_bon_ecart = True if vrai_est_nul else (p.get("ecart_prevu") == tranche)
+                            if a_bon_ecart:
+                                pts += pts_ecart_cfg + (pts_e_ose_cfg if is_ose else 0.0)
+                            cle = (j_num, u_id)
+                            points_journee_joueur[cle] = round(points_journee_joueur.get(cle, 0.0) + pts, 2)
+
+                journees_triees = sorted(journees_set)
+
+                if not journees_triees:
+                    st.info("Aucune journée comptabilisée pour le moment.")
+                else:
+                    # 2. Calcul des seuils Top 3 / Flop 3 par journée (ex-aequo inclus)
+                    top_seuils = {}
+                    flop_seuils = {}
+                    for j_num in journees_triees:
+                        vals = sorted(
+                            [points_journee_joueur.get((j_num, j["id"]), 0.0) for j in tous_les_joueurs_ordonnes],
+                            reverse=True,
+                        )
+                        distinct_desc = []
+                        for v in vals:
+                            if not distinct_desc or abs(v - distinct_desc[-1]) > 1e-9:
+                                distinct_desc.append(v)
+
+                        top_vals = distinct_desc[:3]
+                        flop_vals = distinct_desc[-3:] if len(distinct_desc) >= 3 else distinct_desc
+
+                        # Évite qu'une valeur soit à la fois Top et Flop si très peu de valeurs distinctes
+                        top_set = set(top_vals)
+                        flop_set = {v for v in flop_vals if v not in top_set}
+
+                        top_seuils[j_num] = top_set
+                        flop_seuils[j_num] = flop_set
+
+                    # 3. Rendu HTML (ligne joueur connecté mise en avant + cellules vertes/rouges)
+                    headers_html = (
+                        '<th style="padding: 10px 8px; text-align: center; position: sticky; left: 0; background: #1e3a8a; color: #fff; z-index: 2;">#</th>'
+                        '<th style="padding: 10px 12px; text-align: left; position: sticky; left: 42px; background: #1e3a8a; color: #fff; z-index: 2;">Joueur</th>'
+                    )
+                    for j_num in journees_triees:
+                        headers_html += f'<th style="padding: 10px 8px; text-align: center; background: #1e3a8a; color: #fff; min-width: 58px;">J{j_num}</th>'
+
+                    rows_html = ""
+                    for idx, j in enumerate(tous_les_joueurs_ordonnes):
+                        u_id = j["id"]
+                        est_moi = (u_id == st.session_state.user_id)
+                        row_bg = "#dbeafe" if est_moi else ("#ffffff" if idx % 2 == 0 else "#f8fafc")
+                        row_weight = "700" if est_moi else "400"
+                        border_moi = "border-left: 4px solid #1e3a8a;" if est_moi else ""
+                        label_joueur = f"👉 {j['pseudo']}" if est_moi else j["pseudo"]
+
+                        cells_html = (
+                            f'<td style="padding: 9px 8px; text-align: center; font-weight: {row_weight}; background: {row_bg}; {border_moi} position: sticky; left: 0; z-index: 1;">{idx + 1}</td>'
+                            f'<td style="padding: 9px 12px; text-align: left; font-weight: {row_weight}; background: {row_bg}; {border_moi} position: sticky; left: 42px; z-index: 1; white-space: nowrap;">{label_joueur}</td>'
+                        )
+
+                        for j_num in journees_triees:
+                            val = round(points_journee_joueur.get((j_num, u_id), 0.0), 2)
+                            val_fmt = int(val) if float(val).is_integer() else val
+
+                            cell_bg = row_bg
+                            cell_color = "#0f172a"
+                            cell_weight = "700" if est_moi else "500"
+
+                            if val in top_seuils[j_num]:
+                                cell_bg = "#dcfce7"
+                                cell_color = "#166534"
+                                cell_weight = "700"
+                            elif val in flop_seuils[j_num]:
+                                cell_bg = "#fee2e2"
+                                cell_color = "#991b1b"
+                                cell_weight = "700"
+
+                            cells_html += (
+                                f'<td style="padding: 9px 8px; text-align: center; background: {cell_bg}; color: {cell_color}; font-weight: {cell_weight}; border-bottom: 1px solid #e2e8f0;">{val_fmt}</td>'
+                            )
+
+                        rows_html += f'<tr style="border-bottom: 1px solid #e2e8f0;">{cells_html}</tr>'
+
+                    st.markdown(f"""
+                    <div style="overflow-x: auto; border: 1px solid #cbd5e1; border-radius: 12px; background: #ffffff;">
+                        <table style="width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 13px;">
+                            <thead><tr>{headers_html}</tr></thead>
+                            <tbody>{rows_html}</tbody>
+                        </table>
+                    </div>
+                    """.replace("\n", ""), unsafe_allow_html=True)
 
 # =====================================================================
 # 7 - CONTENU DE L'ONGLET 2 : PRONOSTICS
