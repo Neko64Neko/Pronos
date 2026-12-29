@@ -2055,7 +2055,7 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                         except Exception as e:
                             st.error(f"Erreur : {e}")
 
-            # --- Sous-onglet 4.4 : Audit Journées ---
+            # --- Sous-onglet 4.4 : Audit Journées (Vue globale + résumé par journée) ---
             with sub_s4:
                 STATUTS_TERMINES_AUDIT = {"ended", "ft", "finished", "closed", "full time", "full-time"}
 
@@ -2093,7 +2093,7 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                             return fetch_all_rows(nom_table) or []
                     return supabase.table(nom_table).select(colonnes).execute().data or []
 
-                st.subheader("🔎 Audit détaillé par journée (matchs terminés uniquement)")
+                st.subheader("🔎 Audit global des journées (matchs terminés uniquement)")
 
                 try:
                     matchs_audit = _charger_table_audit("Matchs", "*")
@@ -2105,38 +2105,17 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                     st.error(f"Erreur chargement audit : {e}")
                     matchs_audit, pronos_audit = [], []
 
-                journees_dispos = sorted({
-                    m.get("journee") for m in matchs_audit if m.get("journee") is not None
-                })
+                matchs_ended_all = [
+                    m for m in matchs_audit
+                    if m.get("journee") is not None
+                    and m.get("score_dom") is not None
+                    and m.get("score_ext") is not None
+                    and _norm_st_audit(m.get("statut")) in STATUTS_TERMINES_AUDIT
+                ]
 
-                if not journees_dispos:
-                    st.info("Aucune journée disponible pour l'audit.")
+                if not matchs_ended_all:
+                    st.info("Aucun match terminé disponible pour l'audit.")
                 else:
-                    j_sel = st.selectbox(
-                        "Journée à auditer",
-                        journees_dispos,
-                        index=len(journees_dispos) - 1,
-                        key="audit_j_sel",
-                    )
-                    uniquement_ecarts = st.checkbox(
-                        "Afficher uniquement les matchs avec écart ou doublon",
-                        value=False,
-                        key="audit_only_diff",
-                    )
-
-                    matchs_j = [m for m in matchs_audit if m.get("journee") == j_sel]
-                    matchs_j_ended = [
-                        m for m in matchs_j
-                        if m.get("score_dom") is not None
-                        and m.get("score_ext") is not None
-                        and _norm_st_audit(m.get("statut")) in STATUTS_TERMINES_AUDIT
-                    ]
-
-                    nb_live_ou_ns = len(matchs_j) - len(matchs_j_ended)
-                    c1, c2, c3 = st.columns(3)
-                    c1.metric("Matchs terminés audités", f"{len(matchs_j_ended)} / {len(matchs_j)}")
-                    c2.metric("Ignorés (LIVE / à venir)", nb_live_ou_ns)
-
                     bareme_audit = {
                         "pts_vainqueur": float(st.session_state.get("pts_vainqueur", 2)),
                         "pts_ecart": float(st.session_state.get("pts_ecart", 2)),
@@ -2145,12 +2124,18 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                         "pts_e_ose": float(st.session_state.get("pts_e_ose", 3)),
                     }
 
-                    lignes_audit = []
-                    matchs_en_ecart = []
+                    pronos_par_match = {}
+                    for pr in pronos_audit:
+                        pronos_par_match.setdefault(pr.get("match_id"), []).append(pr)
 
-                    for m in matchs_j_ended:
+                    lignes_erreurs = []
+                    stats_journees = {}
+                    matchs_en_alerte_ids = []
+
+                    for m in sorted(matchs_ended_all, key=lambda x: (int(x["journee"]), x["id"])):
+                        j = int(m["journee"])
                         mid = m["id"]
-                        pronos_m = [p for p in pronos_audit if p.get("match_id") == mid]
+                        pronos_m = pronos_par_match.get(mid, [])
                         nb_brut = len(pronos_m)
 
                         pronos_dedup = {}
@@ -2192,41 +2177,72 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                         total_calcule = round(total_calcule, 2)
                         ecart = round(total_calcule - total_stocke, 2)
 
+                        st_j = stats_journees.setdefault(
+                            j,
+                            {
+                                "journee": j,
+                                "matchs_ended": 0,
+                                "matchs_alerte": 0,
+                                "doublons": 0,
+                                "stocke": 0.0,
+                                "calcule": 0.0,
+                                "ecart": 0.0,
+                            },
+                        )
+                        st_j["matchs_ended"] += 1
+                        st_j["doublons"] += nb_doublons
+                        st_j["stocke"] = round(st_j["stocke"] + total_stocke, 2)
+                        st_j["calcule"] = round(st_j["calcule"] + total_calcule, 2)
+                        st_j["ecart"] = round(st_j["calcule"] - st_j["stocke"], 2)
+
                         if abs(ecart) > 0.01 or nb_doublons > 0:
-                            matchs_en_ecart.append(mid)
+                            st_j["matchs_alerte"] += 1
+                            matchs_en_alerte_ids.append(mid)
+                            lignes_erreurs.append({
+                                "journee": j,
+                                "match_id": mid,
+                                "match": f"{m.get('equipe_dom')} vs {m.get('equipe_ext')}",
+                                "score": f"{sc_dom}-{sc_ext}",
+                                "ose": "Oui" if is_ose else "Non",
+                                "doublons": nb_doublons,
+                                "stocke": total_stocke,
+                                "calcule": total_calcule,
+                                "ecart": ecart,
+                            })
 
-                        ligne = {
-                            "match_id": mid,
-                            "match": f"{m.get('equipe_dom')} vs {m.get('equipe_ext')}",
-                            "score": f"{sc_dom}-{sc_ext}",
-                            "statut": m.get("statut"),
-                            "ose": "Oui" if is_ose else "Non",
-                            "doublons": nb_doublons,
-                            "stocke": total_stocke,
-                            "calcule": total_calcule,
-                            "ecart": ecart,
-                        }
-                        if not uniquement_ecarts or abs(ecart) > 0.01 or nb_doublons > 0:
-                            lignes_audit.append(ligne)
+                    journees_en_alerte = sum(1 for s in stats_journees.values() if s["matchs_alerte"] > 0)
+                    c1, c2, c3 = st.columns(3)
+                    c1.metric("Journées en alerte", journees_en_alerte)
+                    c2.metric("Matchs en alerte", len(matchs_en_alerte_ids))
+                    c3.metric("Doublons détectés", sum(s["doublons"] for s in stats_journees.values()))
 
-                    c3.metric("Matchs avec alerte", len(matchs_en_ecart))
-
-                    if matchs_en_ecart:
+                    if matchs_en_alerte_ids:
                         st.warning(
-                            f"⚠️ {len(matchs_en_ecart)} match(s) de la journée {j_sel} présentent un écart calculé/stocké ou des doublons."
+                            f"⚠️ {len(matchs_en_alerte_ids)} match(s) sur {journees_en_alerte} journée(s) présentent un écart ou un doublon."
                         )
                         if st.button(
-                            f"🛠️ Recalculer et persister les {len(matchs_en_ecart)} match(s) en alerte",
-                            key=f"fix_j_{j_sel}",
+                            f"🛠️ Recalculer et persister tous les {len(matchs_en_alerte_ids)} match(s) en alerte",
+                            key="fix_all_audit",
                         ):
                             maj_tot = 0
-                            for mid in matchs_en_ecart:
+                            for mid in matchs_en_alerte_ids:
                                 res = persister_points_match_termine(supabase, mid, bareme_audit)
                                 if res.get("ok"):
                                     maj_tot += res.get("maj", 0)
-                            st.success(f"Correction effectuée : {maj_tot} ligne(s) mise(s) à jour.")
+                            st.success(f"Correction globale effectuée : {maj_tot} ligne(s) mise(s) à jour.")
                             st.rerun()
-                    else:
-                        st.success(f"✅ Journée {j_sel} saine : aucun écart ni doublon détecté.")
 
-                    st.dataframe(lignes_audit, use_container_width=True)
+                        st.markdown("#### 🚨 Liste directe des erreurs (toutes journées)")
+                        st.dataframe(lignes_erreurs, use_container_width=True)
+                    else:
+                        st.success("✅ Aucune erreur ni doublon sur l'ensemble des journées terminées.")
+
+                    st.markdown("#### 📅 Résumé par journée")
+                    resume_journees = [
+                        {
+                            **s,
+                            "statut": "⚠️ Alerte" if s["matchs_alerte"] > 0 else "✅ OK",
+                        }
+                        for s in stats_journees.values()
+                    ]
+                    st.dataframe(resume_journees, use_container_width=True)
