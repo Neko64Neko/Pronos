@@ -388,10 +388,109 @@ else:
     except Exception as e:
         st.error(f"Erreur de chargement : {e}")
 
+# --- 5.7.5 - FONCTION ÉCRITURE DU SCORE EN JOURNÉE (hors bloc 5.8) ---
+    def persister_points_match_termine(
+        supabase,
+        match_id,
+        bareme: dict,
+        *,
+        forcer_si_non_termine: bool = False,
+    ):
+        def _norm_statut(val):
+            return " ".join(str(val or "").strip().lower().replace("_", " ").split())
+    
+        def _est_nul(val):
+            if not val:
+                return False
+            return str(val).strip().lower() in {
+                "draw", "match nul", "nul", "n", "x", "egalite", "égalité"
+            }
+    
+        statuts_termines = {"ended", "ft", "finished", "closed", "full time", "full-time"}
+    
+        m_rows = supabase.table("Matchs").select("*").eq("id", match_id).execute().data or []
+        if not m_rows:
+            return {"ok": False, "raison": "match_introuvable", "maj": 0}
+    
+        match = m_rows[0]
+        if not forcer_si_non_termine and _norm_statut(match.get("statut")) not in statuts_termines:
+            return {"ok": False, "raison": "match_non_termine", "maj": 0}
+    
+        sc_dom = match.get("score_dom")
+        sc_ext = match.get("score_ext")
+        if sc_dom is None or sc_ext is None:
+            return {"ok": False, "raison": "scores_manquants", "maj": 0}
+    
+        pronos = (
+            supabase.table("Pronostics")
+            .select("id, user_id, gagnant_prevu, ecart_prevu, points_gagnes")
+            .eq("match_id", match_id)
+            .execute()
+            .data or []
+        )
+        if not pronos:
+            return {"ok": True, "raison": "aucun_prono", "maj": 0}
+    
+        # Dédoublonnage par user_id (on garde le dernier id pour éviter les doublons)
+        pronos_par_user = {}
+        for pr in sorted(pronos, key=lambda x: x["id"]):
+            pronos_par_user[pr["user_id"]] = pr
+    
+        vrai_gagnant = "home" if sc_dom > sc_ext else ("away" if sc_dom < sc_ext else "draw")
+        vrai_est_nul = sc_dom == sc_ext
+        ecart_pts = abs(sc_dom - sc_ext)
+    
+        if ecart_pts <= 6: tranche = "1-6"
+        elif ecart_pts <= 10: tranche = "7-10"
+        elif ecart_pts <= 15: tranche = "11-15"
+        elif ecart_pts <= 20: tranche = "16-20"
+        elif ecart_pts <= 30: tranche = "21-30"
+        elif ecart_pts <= 40: tranche = "31-40"
+        elif ecart_pts <= 50: tranche = "41-50"
+        else: tranche = "51+"
+    
+        pts_vainqueur = float(bareme["pts_vainqueur"])
+        pts_ecart = float(bareme["pts_ecart"])
+        seuil_ose = int(bareme["pct_ose"])
+        pts_v_ose = float(bareme["pts_v_ose"])
+        pts_e_ose = float(bareme["pts_e_ose"])
+    
+        mises_gagnant = sum(
+            1 for pr in pronos_par_user.values()
+            if (vrai_est_nul and _est_nul(pr.get("gagnant_prevu")))
+            or (not vrai_est_nul and pr.get("gagnant_prevu") == vrai_gagnant)
+        )
+        is_ose = (mises_gagnant > 0) and (mises_gagnant <= seuil_ose)
+    
+        maj_count = 0
+        for pr in pronos_par_user.values():
+            p_gagnant = pr.get("gagnant_prevu")
+            a_bon_vainqueur = (vrai_est_nul and _est_nul(p_gagnant)) or (
+                not vrai_est_nul and p_gagnant == vrai_gagnant
+            )
+    
+            pts = 0.0
+            if a_bon_vainqueur:
+                pts += pts_vainqueur
+                if is_ose:
+                    pts += pts_v_ose
+                a_bon_ecart = True if vrai_est_nul else (pr.get("ecart_prevu") == tranche)
+                if a_bon_ecart:
+                    pts += pts_ecart
+                    if is_ose:
+                        pts += pts_e_ose
+    
+            pts_arrondi = round(pts, 2)
+            ancien = float(pr.get("points_gagnes") or 0)
+            if round(ancien, 2) != pts_arrondi:
+                supabase.table("Pronostics").update({"points_gagnes": pts_arrondi}).eq("id", pr["id"]).execute()
+                maj_count += 1
+    
+        return {"ok": True, "raison": "persiste", "maj": maj_count}
 
     # 5.8 - CALCUL CENTRALISÉ DES SCORES ET DU CLASSEMENT
 
-        # 5.8.1 - CHARGEMENT FIABLE DU BARÈME DEPUIS CONFIGURATION
+    # 5.8.1 - CHARGEMENT FIABLE DU BARÈME DEPUIS CONFIGURATION
     def _to_float(val, default):
         try:
             return float(val) if val is not None else float(default)
@@ -408,11 +507,11 @@ else:
         cfg_rows = supabase.table("Configuration").select("*").eq("id", "default_config").execute().data or []
         cfg = cfg_rows[0] if cfg_rows else {}
 
-        pts_gagnant_cfg = _to_float(cfg.get("pts_vainqueur", st.session_state.get("pts_vainqueur")), 1.0)
+        pts_gagnant_cfg = _to_float(cfg.get("pts_gagnant", st.session_state.get("pts_vainqueur")), 1.0)
         pts_ecart_cfg = _to_float(cfg.get("pts_ecart", st.session_state.get("pts_ecart")), 2.0)
-        seuil_ose_cfg = _to_int(cfg.get("pct_ose", st.session_state.get("pct_ose")), 3)
-        pts_v_ose_cfg = _to_float(cfg.get("pts_v_ose", st.session_state.get("pts_v_ose")), 2.0)
-        pts_e_ose_cfg = _to_float(cfg.get("pts_e_ose", st.session_state.get("pts_e_ose")), 1.0)
+        seuil_ose_cfg = _to_int(cfg.get("seuil_poursentage_ose", st.session_state.get("pct_ose")), 3)
+        pts_v_ose_cfg = _to_float(cfg.get("bonus_vainqueur_ose", st.session_state.get("pts_v_ose")), 2.0)
+        pts_e_ose_cfg = _to_float(cfg.get("bonus_ecart_ose", st.session_state.get("pts_e_ose")), 1.0)
 
         # Synchronisation dans session_state pour le reste de l'app
         st.session_state["pts_vainqueur"] = pts_gagnant_cfg
@@ -426,18 +525,6 @@ else:
         seuil_ose_cfg = _to_int(st.session_state.get("pct_ose"), 3)
         pts_v_ose_cfg = _to_float(st.session_state.get("pts_v_ose"), 2.0)
         pts_e_ose_cfg = _to_float(st.session_state.get("pts_e_ose"), 1.0)
-    try:
-        pts_gagnant_cfg = float(st.session_state.get("pts_vainqueur", 1))
-        pts_ecart_cfg = float(st.session_state.get("pts_ecart", 2))
-        seuil_ose_cfg = int(st.session_state.get("pct_ose", 3))
-        pts_v_ose_cfg = float(st.session_state.get("pts_v_ose", 2))
-        pts_e_ose_cfg = float(st.session_state.get("pts_e_ose", 1))
-    except Exception:
-        pts_gagnant_cfg = 1.0
-        pts_ecart_cfg = 2.0
-        seuil_ose_cfg = 3
-        pts_v_ose_cfg = 2.0
-        pts_e_ose_cfg = 1.0
 
     def est_un_nul(val):
         if not val:
