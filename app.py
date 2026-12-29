@@ -1897,22 +1897,27 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
             else:
                 st.info("Aucun joueur trouvé.")
         # =====================================================================
-        # 9.4 - ONGLET 4 : SYSTÈME & PARAMÈTRES (Barème, API, Zone de danger)
+        # 9.4 - ONGLET 4 : SYSTÈME & PARAMÈTRES (Barème, API, Zone de danger, Audit)
         # =====================================================================
         with tab_systeme:
-            sub_s1, sub_s2, sub_s3 = st.tabs(["📊 Barème des points", "🔌 Tour de contrôle API", "🚨 Zone de Danger"])
-            
+            sub_s1, sub_s2, sub_s3, sub_s4 = st.tabs([
+                "📊 Barème des points",
+                "🔌 Tour de contrôle API",
+                "🚨 Zone de Danger",
+                "🔎 Audit Journées",
+            ])
+
             # --- Sous-onglet 4.1 : Barème & Points ---
             with sub_s1:
                 st.subheader("📊 Configuration du Barème de Points")
                 st.info("Ajuste les coefficients ci-dessous. Ils seront appliqués lors du calcul des résultats.")
-                
+
                 if "pts_vainqueur" not in st.session_state: st.session_state.pts_vainqueur = 2
                 if "pts_ecart" not in st.session_state: st.session_state.pts_ecart = 2
                 if "pct_ose" not in st.session_state: st.session_state.pct_ose = 3
                 if "pts_v_ose" not in st.session_state: st.session_state.pts_v_ose = 2
                 if "pts_e_ose" not in st.session_state: st.session_state.pts_e_ose = 3
-                
+
                 with st.form("form_bareme_points"):
                     col_b1, col_b2 = st.columns(2)
                     with col_b1:
@@ -1920,15 +1925,15 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                         pts_e = st.number_input("Points Écart parfait (Bonus)", min_value=0, value=int(st.session_state.pts_ecart), step=1)
                     with col_b2:
                         seuil_o = st.number_input(
-                            "Nombre max de gagnants pour prono osé (X)", 
-                            min_value=1, 
-                            value=int(st.session_state.pct_ose), 
-                            step=1, 
-                            help="Le bonus s'active uniquement si le nombre de joueurs ayant trouvé le bon vainqueur est INFÉRIEUR OU ÉGAL à ce nombre X."
+                            "Nombre max de gagnants pour prono osé (X)",
+                            min_value=1,
+                            value=int(st.session_state.pct_ose),
+                            step=1,
+                            help="Le bonus s'active uniquement si le nombre de joueurs ayant trouvé le bon vainqueur est INFÉRIEUR OU ÉGAL à ce nombre X.",
                         )
                         pts_v_o = st.number_input("Points vainqueur osé (M)", min_value=0, value=int(st.session_state.pts_v_ose), step=1, help="Points supplémentaires ajoutés si le vainqueur osé est trouvé.")
                         pts_e_o = st.number_input("Points Ecart osé (N)", min_value=0, value=int(st.session_state.pts_e_ose), step=1, help="Points supplémentaires ajoutés pour l'écart sur un prono osé (total M+N si vainqueur + écart).")
-                    
+
                     if st.form_submit_button("💾 Sauvegarder le barème"):
                         data_bareme = {
                             "id": "default_config",
@@ -1936,29 +1941,28 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                             "pts_ecart": int(pts_e),
                             "seuil_poursentage_ose": int(seuil_o),
                             "bonus_vainqueur_ose": int(pts_v_o),
-                            "bonus_ecart_ose": int(pts_e_o)
+                            "bonus_ecart_ose": int(pts_e_o),
                         }
-                        
+
                         try:
                             supabase.table("Configuration").upsert(data_bareme, on_conflict="id").execute()
-                            
+
                             st.session_state.pts_vainqueur = pts_v
                             st.session_state.pts_ecart = pts_e
                             st.session_state.pct_ose = seuil_o
                             st.session_state.pts_v_ose = pts_v_o
                             st.session_state.pts_e_ose = pts_e_o
-                            
-                            st.success(f"🎉 Barème sauvegardé ! Le seuil est fixé à moins de {seuil_o} joueur(s) gagnant(s) (Bonus : +{pts_v_o} pts pour le vainqueur, +{pts_v_o}+{pts_e_o} pts pour vainqueur+écart).")
+
+                            st.success(f"🎉 Barème sauvegardé ! Le seuil est fixé à {seuil_o} joueur(s) gagnant(s) max (Bonus : +{pts_v_o} pts pour le vainqueur, +{pts_v_o}+{pts_e_o} pts pour vainqueur+écart).")
                             time.sleep(1)
                             st.rerun()
                         except Exception as e:
                             st.error(f"Erreur : {e}")
 
-# --- Sous-onglet 4.2 : Tour de contrôle API ---
+            # --- Sous-onglet 4.2 : Tour de contrôle API ---
             with sub_s2:
                 st.subheader("🔌 Gestion de l'API")
-                
-                # 1. Affichage du compteur en direct depuis Supabase
+
                 try:
                     response_api = supabase.table("Configuration").select("*").eq("id", "default_config").execute()
                     if response_api.data:
@@ -1968,26 +1972,22 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                     else:
                         current_count = 0
                         current_logs = []
-                except Exception as e:
+                except Exception:
                     current_count = 0
                     current_logs = []
-                
+
                 st.metric(label="Requêtes envoyées à l'API", value=f"{current_count}/50")
-            
+
                 col_api1, col_api2, col_api3 = st.columns(3)
-            
-                # Récupération de ta clé Supabase depuis tes secrets Streamlit existants
                 supabase_key = st.secrets["SUPABASE_KEY"]
-            
+
                 with col_api1:
                     if st.button("MAJ score (Live)"):
                         with st.spinner("Exécution de la mise à jour live..."):
                             try:
                                 url = "https://puznnphyulbrnxjojnnc.supabase.co/functions/v1/clever-responder"
                                 headers = {"Authorization": f"Bearer {supabase_key}"}
-                                
                                 response = requests.post(url, headers=headers)
-                                
                                 if response.status_code == 200:
                                     st.success("Mise à jour des scores effectuée avec succès !")
                                     time.sleep(1)
@@ -1996,16 +1996,14 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                                     st.error(f"Erreur (Code {response.status_code}) : {response.text}")
                             except Exception as e:
                                 st.error(f"Erreur lors de l'appel : {e}")
-            
+
                 with col_api2:
                     if st.button("MAJ Calendrier"):
                         with st.spinner("Exécution de la mise à jour du calendrier..."):
                             try:
                                 url = "https://puznnphyulbrnxjojnnc.supabase.co/functions/v1/dynamic-endpoint"
                                 headers = {"Authorization": f"Bearer {supabase_key}"}
-                                
                                 response = requests.post(url, headers=headers)
-                                
                                 if response.status_code == 200:
                                     st.success("Mise à jour du calendrier effectuée avec succès !")
                                     time.sleep(1)
@@ -2021,9 +2019,7 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                             try:
                                 url = "https://puznnphyulbrnxjojnnc.supabase.co/functions/v1/complete_day"
                                 headers = {"Authorization": f"Bearer {supabase_key}"}
-                                
                                 response = requests.post(url, headers=headers)
-                                
                                 if response.status_code == 200:
                                     st.success("Fonction complete_day exécutée avec succès !")
                                     time.sleep(1)
@@ -2032,7 +2028,7 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                                     st.error(f"Erreur (Code {response.status_code}) : {response.text}")
                             except Exception as e:
                                 st.error(f"Erreur lors de l'appel : {e}")
-            
+
                 with st.expander("📜 Historique des 20 dernières requêtes"):
                     if current_logs:
                         for log in current_logs:
@@ -2051,11 +2047,155 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                             supabase.table("Réponses_Questions").delete().not_.is_("id", "null").execute()
                             supabase.table("Matchs").delete().not_.is_("id", "null").execute()
                             supabase.table("Questions_Bonus").delete().not_.is_("id", "null").execute()
-                            supabase.table("Joueurs").update({"score": 0}).not_.is_("id", "null").execute()
-                            supabase.table("Joueurs").update({"points_manuels": 0}).not_.is_("id", "null").execute()
+                            supabase.table("Joueurs").update({"score": 0, "points_manuels": 0}).not_.is_("id", "null").execute()
                             st.success("🎉 Reset saison terminé !")
                             st.balloons()
                             time.sleep(1)
                             st.rerun()
-                        except Exception as e: 
+                        except Exception as e:
                             st.error(f"Erreur : {e}")
+
+            # --- Sous-onglet 4.4 : Audit Journées ---
+            with sub_s4:
+                STATUTS_TERMINES_AUDIT = {"ended", "ft", "finished", "closed", "full time", "full-time"}
+
+                def _norm_st_audit(val):
+                    return " ".join(str(val or "").strip().lower().replace("_", " ").split())
+
+                def _est_nul_audit(val):
+                    if not val:
+                        return False
+                    return str(val).strip().lower() in {
+                        "draw", "match nul", "nul", "n", "x", "egalite", "égalité"
+                    }
+
+                def _tranche_audit(sc_dom, sc_ext):
+                    d = abs(int(sc_dom) - int(sc_ext))
+                    if d <= 6: return "1-6"
+                    if d <= 10: return "7-10"
+                    if d <= 15: return "11-15"
+                    if d <= 20: return "16-20"
+                    if d <= 30: return "21-30"
+                    if d <= 40: return "31-40"
+                    if d <= 50: return "41-50"
+                    return "51+"
+
+                st.subheader("🔎 Audit détaillé par journée (matchs terminés uniquement)")
+
+                try:
+                    matchs_audit = fetch_all_rows(supabase, "Matchs", "*") if "fetch_all_rows" in globals() else (
+                        supabase.table("Matchs").select("*").execute().data or []
+                    )
+                    pronos_audit = fetch_all_rows(supabase, "Pronostics", "id, match_id, user_id, gagnant_prevu, ecart_prevu, points_gagnes") if "fetch_all_rows" in globals() else (
+                        supabase.table("Pronostics").select("id, match_id, user_id, gagnant_prevu, ecart_prevu, points_gagnes").execute().data or []
+                    )
+                except Exception as e:
+                    st.error(f"Erreur chargement audit : {e}")
+                    matchs_audit, pronos_audit = [], []
+
+                journees_dispos = sorted({
+                    m.get("journee") for m in matchs_audit if m.get("journee") is not None
+                })
+
+                if not journees_dispos:
+                    st.info("Aucune journée disponible pour l'audit.")
+                else:
+                    j_sel = st.selectbox("Journée à auditer", journees_dispos, index=len(journees_dispos) - 1, key="audit_j_sel")
+                    uniquement_ecarts = st.checkbox("Afficher uniquement les matchs avec écart ou doublon", value=False, key="audit_only_diff")
+
+                    matchs_j = [m for m in matchs_audit if m.get("journee") == j_sel]
+                    matchs_j_ended = [
+                        m for m in matchs_j
+                        if m.get("score_dom") is not None
+                        and m.get("score_ext") is not None
+                        and _norm_st_audit(m.get("statut")) in STATUTS_TERMINES_AUDIT
+                    ]
+
+                    nb_live_ou_ns = len(matchs_j) - len(matchs_j_ended)
+                    c1, c2, c3 = st.columns(3)
+                    c1.metric("Matchs terminés audités", f"{len(matchs_j_ended)} / {len(matchs_j)}")
+                    c2.metric("Ignorés (LIVE / à venir)", nb_live_ou_ns)
+
+                    bareme_audit = {
+                        "pts_vainqueur": float(st.session_state.get("pts_vainqueur", 2)),
+                        "pts_ecart": float(st.session_state.get("pts_ecart", 2)),
+                        "pct_ose": int(st.session_state.get("pct_ose", 3)),
+                        "pts_v_ose": float(st.session_state.get("pts_v_ose", 2)),
+                        "pts_e_ose": float(st.session_state.get("pts_e_ose", 3)),
+                    }
+
+                    lignes_audit = []
+                    matchs_en_ecart = []
+
+                    for m in matchs_j_ended:
+                        mid = m["id"]
+                        pronos_m = [p for p in pronos_audit if p.get("match_id") == mid]
+                        nb_brut = len(pronos_m)
+
+                        pronos_dedup = {}
+                        for pr in sorted(pronos_m, key=lambda x: x["id"]):
+                            pronos_dedup[pr["user_id"]] = pr
+                        nb_doublons = nb_brut - len(pronos_dedup)
+
+                        sc_dom, sc_ext = int(m["score_dom"]), int(m["score_ext"])
+                        vrai_nul = sc_dom == sc_ext
+                        vrai_gagnant = "home" if sc_dom > sc_ext else ("away" if sc_dom < sc_ext else "draw")
+                        tranche = _tranche_audit(sc_dom, sc_ext)
+
+                        mises_ok = sum(
+                            1 for pr in pronos_dedup.values()
+                            if (vrai_nul and _est_nul_audit(pr.get("gagnant_prevu")))
+                            or (not vrai_nul and pr.get("gagnant_prevu") == vrai_gagnant)
+                        )
+                        is_ose = (mises_ok > 0) and (mises_ok <= bareme_audit["pct_ose"])
+
+                        total_stocke = round(sum(float(pr.get("points_gagnes") or 0) for pr in pronos_dedup.values()), 2)
+                        total_calcule = 0.0
+                        for pr in pronos_dedup.values():
+                            ok_v = (vrai_nul and _est_nul_audit(pr.get("gagnant_prevu"))) or (
+                                not vrai_nul and pr.get("gagnant_prevu") == vrai_gagnant
+                            )
+                            if ok_v:
+                                pts = bareme_audit["pts_vainqueur"] + (bareme_audit["pts_v_ose"] if is_ose else 0.0)
+                                ok_e = True if vrai_nul else (pr.get("ecart_prevu") == tranche)
+                                if ok_e:
+                                    pts += bareme_audit["pts_ecart"] + (bareme_audit["pts_e_ose"] if is_ose else 0.0)
+                                total_calcule += pts
+                        total_calcule = round(total_calcule, 2)
+                        ecart = round(total_calcule - total_stocke, 2)
+
+                        if abs(ecart) > 0.01 or nb_doublons > 0:
+                            matchs_en_ecart.append(mid)
+
+                        ligne = {
+                            "match_id": mid,
+                            "match": f"{m.get('equipe_dom')} vs {m.get('equipe_ext')}",
+                            "score": f"{sc_dom}-{sc_ext}",
+                            "statut": m.get("statut"),
+                            "ose": "Oui" if is_ose else "Non",
+                            "doublons": nb_doublons,
+                            "stocke": total_stocke,
+                            "calcule": total_calcule,
+                            "ecart": ecart,
+                        }
+                        if not uniquement_ecarts or abs(ecart) > 0.01 or nb_doublons > 0:
+                            lignes_audit.append(ligne)
+
+                    c3.metric("Matchs avec alerte", len(matchs_en_ecart))
+
+                    if matchs_en_ecart:
+                        st.warning(
+                            f"⚠️ {len(matchs_en_ecart)} match(s) de la journée {j_sel} présentent un écart calculé/stocké ou des doublons."
+                        )
+                        if st.button(f"🛠️ Recalculer et persister les {len(matchs_en_ecart)} match(s) en alerte", key=f"fix_j_{j_sel}"):
+                            maj_tot = 0
+                            for mid in matchs_en_ecart:
+                                res = persister_points_match_termine(supabase, mid, bareme_audit)
+                                if res.get("ok"):
+                                    maj_tot += res.get("maj", 0)
+                            st.success(f"Correction effectuée : {maj_tot} ligne(s) mise(s) à jour.")
+                            st.rerun()
+                    else:
+                        st.success(f"✅ Journée {j_sel} saine : aucun écart ni doublon détecté.")
+
+                    st.dataframe(lignes_audit, use_container_width=True)
