@@ -932,33 +932,35 @@ else:
                         top_vals = distinct_desc[:3]
                         flop_vals = distinct_desc[-3:] if len(distinct_desc) >= 3 else distinct_desc
 
-                        # Évite qu'une valeur soit à la fois Top et Flop si très peu de valeurs distinctes
                         top_set = set(top_vals)
                         flop_set = {v for v in flop_vals if v not in top_set}
 
                         top_seuils[j_num] = top_set
                         flop_seuils[j_num] = flop_set
 
-                    # 3. Rendu HTML (ligne joueur connecté mise en avant + cellules vertes/rouges)
+                    # 3. Rendu HTML compact (police noire sur # et Joueur)
                     headers_html = (
-                        '<th style="padding: 10px 8px; text-align: center; position: sticky; left: 0; background: #1e3a8a; color: #fff; z-index: 2;">#</th>'
-                        '<th style="padding: 10px 12px; text-align: left; position: sticky; left: 42px; background: #1e3a8a; color: #fff; z-index: 2;">Joueur</th>'
+                        '<th style="padding: 8px 4px; text-align: center; position: sticky; left: 0; background: #1e3a8a; color: #ffffff; z-index: 2; width: 34px; min-width: 34px;">#</th>'
+                        '<th style="padding: 8px 6px; text-align: left; position: sticky; left: 34px; background: #1e3a8a; color: #ffffff; z-index: 2; max-width: 115px; width: 115px;">Joueur</th>'
                     )
                     for j_num in journees_triees:
-                        headers_html += f'<th style="padding: 10px 8px; text-align: center; background: #1e3a8a; color: #fff; min-width: 58px;">J{j_num}</th>'
+                        headers_html += (
+                            f'<th style="padding: 8px 3px; text-align: center; background: #1e3a8a; color: #ffffff; width: 44px; min-width: 44px; font-size: 11px;">J{j_num}</th>'
+                        )
 
                     rows_html = ""
                     for idx, j in enumerate(tous_les_joueurs_ordonnes):
                         u_id = j["id"]
                         est_moi = (u_id == st.session_state.user_id)
                         row_bg = "#dbeafe" if est_moi else ("#ffffff" if idx % 2 == 0 else "#f8fafc")
-                        row_weight = "700" if est_moi else "400"
+                        row_weight = "700" if est_moi else "500"
                         border_moi = "border-left: 4px solid #1e3a8a;" if est_moi else ""
-                        label_joueur = f"👉 {j['pseudo']}" if est_moi else j["pseudo"]
+                        pseudo_brut = str(j.get("pseudo") or "")
+                        label_joueur = f"👉 {pseudo_brut}" if est_moi else pseudo_brut
 
                         cells_html = (
-                            f'<td style="padding: 9px 8px; text-align: center; font-weight: {row_weight}; background: {row_bg}; {border_moi} position: sticky; left: 0; z-index: 1;">{idx + 1}</td>'
-                            f'<td style="padding: 9px 12px; text-align: left; font-weight: {row_weight}; background: {row_bg}; {border_moi} position: sticky; left: 42px; z-index: 1; white-space: nowrap;">{label_joueur}</td>'
+                            f'<td style="padding: 7px 4px; text-align: center; font-weight: {row_weight}; color: #000000; background: {row_bg}; {border_moi} position: sticky; left: 0; z-index: 1; width: 34px; min-width: 34px;">{idx + 1}</td>'
+                            f'<td title="{pseudo_brut}" style="padding: 7px 6px; text-align: left; font-weight: {row_weight}; color: #000000; background: {row_bg}; {border_moi} position: sticky; left: 34px; z-index: 1; max-width: 115px; width: 115px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{label_joueur}</td>'
                         )
 
                         for j_num in journees_triees:
@@ -979,14 +981,14 @@ else:
                                 cell_weight = "700"
 
                             cells_html += (
-                                f'<td style="padding: 9px 8px; text-align: center; background: {cell_bg}; color: {cell_color}; font-weight: {cell_weight}; border-bottom: 1px solid #e2e8f0;">{val_fmt}</td>'
+                                f'<td style="padding: 7px 3px; text-align: center; background: {cell_bg}; color: {cell_color}; font-weight: {cell_weight}; border-bottom: 1px solid #e2e8f0; width: 44px; min-width: 44px;">{val_fmt}</td>'
                             )
 
                         rows_html += f'<tr style="border-bottom: 1px solid #e2e8f0;">{cells_html}</tr>'
 
                     st.markdown(f"""
                     <div style="overflow-x: auto; border: 1px solid #cbd5e1; border-radius: 12px; background: #ffffff;">
-                        <table style="width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 13px;">
+                        <table style="width: max-content; min-width: 100%; border-collapse: collapse; font-family: sans-serif; font-size: 12px;">
                             <thead><tr>{headers_html}</tr></thead>
                             <tbody>{rows_html}</tbody>
                         </table>
