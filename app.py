@@ -447,6 +447,11 @@ else:
 
     # Statuts retenus pour le calcul (sera étendu aux statuts LIVE à l'Étape 4)
     statuts_termines_calcul = {"ended", "ft", "finished", "closed"}
+    STATUTS_LIVE = {
+        "live", "inprogress", "in progress", "ht", "halftime", "half-time",
+        "1st_half", "2nd_half", "break", "extra_time", "et"
+    }
+    STATUTS_A_VENIR = {"notstarted", "not started", "ns", "scheduled", "postponed", "cancelled", "canceled"}
 
     try:
         tous_les_joueurs = supabase.table("Joueurs").select("*").execute().data or []
@@ -476,11 +481,36 @@ else:
         questions_bonus = supabase.table("Questions_Bonus").select("*").execute().data or []
         reponses_bonus = supabase.table("Réponses_Questions").select("*").execute().data or []
 
-        # Filtre strict : uniquement les matchs réellement terminés
-        matchs_comptabilises = [
-            m for m in matchs_bruts
-            if str(m.get("statut") or "").strip().lower() in statuts_termines_calcul
-        ]
+        def normaliser_statut(val):
+            return " ".join(str(val or "").strip().lower().replace("_", " ").split())
+
+        STATUTS_TERMINES = {"ended", "ft", "finished", "closed", "full time", "full-time"}
+        STATUTS_LIVE = {
+            "live", "in progress", "ht", "half time", "half-time",
+            "1st half", "2nd half", "break", "extra time", "et"
+        }
+        STATUTS_A_VENIR = {"not started", "ns", "scheduled", "postponed", "canceled", "cancelled"}
+
+        matchs_comptabilises = []
+        matchs_live_ids = set()
+
+        for m in matchs_bruts:
+            sc_dom = m.get("score_dom")
+            sc_ext = m.get("score_ext")
+            if sc_dom is None or sc_ext is None:
+                continue
+
+            st_norm = normaliser_statut(m.get("statut"))
+            if st_norm in STATUTS_A_VENIR:
+                continue
+
+            if st_norm in STATUTS_TERMINES:
+                matchs_comptabilises.append(m)
+            elif st_norm in STATUTS_LIVE:
+                matchs_comptabilises.append(m)
+                matchs_live_ids.add(m["id"])
+
+        st.session_state["matchs_live_ids"] = matchs_live_ids
 
         dict_matchs = {m['id']: m for m in matchs_comptabilises}
         dict_reponses_bonus = {
