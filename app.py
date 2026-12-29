@@ -2080,14 +2080,26 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                     if d <= 50: return "41-50"
                     return "51+"
 
+                def _charger_table_audit(nom_table, colonnes="*"):
+                    if "getch_all_rows" in globals():
+                        try:
+                            return getch_all_rows(nom_table, colonnes) or []
+                        except TypeError:
+                            return getch_all_rows(nom_table) or []
+                    if "fetch_all_rows" in globals():
+                        try:
+                            return fetch_all_rows(supabase, nom_table, colonnes) or []
+                        except TypeError:
+                            return fetch_all_rows(nom_table) or []
+                    return supabase.table(nom_table).select(colonnes).execute().data or []
+
                 st.subheader("🔎 Audit détaillé par journée (matchs terminés uniquement)")
 
                 try:
-                    matchs_audit = fetch_all_rows(supabase, "Matchs", "*") if "fetch_all_rows" in globals() else (
-                        supabase.table("Matchs").select("*").execute().data or []
-                    )
-                    pronos_audit = fetch_all_rows(supabase, "Pronostics", "id, match_id, user_id, gagnant_prevu, ecart_prevu, points_gagnes") if "fetch_all_rows" in globals() else (
-                        supabase.table("Pronostics").select("id, match_id, user_id, gagnant_prevu, ecart_prevu, points_gagnes").execute().data or []
+                    matchs_audit = _charger_table_audit("Matchs", "*")
+                    pronos_audit = _charger_table_audit(
+                        "Pronostics",
+                        "id, match_id, user_id, gagnant_prevu, ecart_prevu, points_gagnes",
                     )
                 except Exception as e:
                     st.error(f"Erreur chargement audit : {e}")
@@ -2100,8 +2112,17 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                 if not journees_dispos:
                     st.info("Aucune journée disponible pour l'audit.")
                 else:
-                    j_sel = st.selectbox("Journée à auditer", journees_dispos, index=len(journees_dispos) - 1, key="audit_j_sel")
-                    uniquement_ecarts = st.checkbox("Afficher uniquement les matchs avec écart ou doublon", value=False, key="audit_only_diff")
+                    j_sel = st.selectbox(
+                        "Journée à auditer",
+                        journees_dispos,
+                        index=len(journees_dispos) - 1,
+                        key="audit_j_sel",
+                    )
+                    uniquement_ecarts = st.checkbox(
+                        "Afficher uniquement les matchs avec écart ou doublon",
+                        value=False,
+                        key="audit_only_diff",
+                    )
 
                     matchs_j = [m for m in matchs_audit if m.get("journee") == j_sel]
                     matchs_j_ended = [
@@ -2149,17 +2170,24 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                         )
                         is_ose = (mises_ok > 0) and (mises_ok <= bareme_audit["pct_ose"])
 
-                        total_stocke = round(sum(float(pr.get("points_gagnes") or 0) for pr in pronos_dedup.values()), 2)
+                        total_stocke = round(
+                            sum(float(pr.get("points_gagnes") or 0) for pr in pronos_dedup.values()),
+                            2,
+                        )
                         total_calcule = 0.0
                         for pr in pronos_dedup.values():
                             ok_v = (vrai_nul and _est_nul_audit(pr.get("gagnant_prevu"))) or (
                                 not vrai_nul and pr.get("gagnant_prevu") == vrai_gagnant
                             )
                             if ok_v:
-                                pts = bareme_audit["pts_vainqueur"] + (bareme_audit["pts_v_ose"] if is_ose else 0.0)
+                                pts = bareme_audit["pts_vainqueur"] + (
+                                    bareme_audit["pts_v_ose"] if is_ose else 0.0
+                                )
                                 ok_e = True if vrai_nul else (pr.get("ecart_prevu") == tranche)
                                 if ok_e:
-                                    pts += bareme_audit["pts_ecart"] + (bareme_audit["pts_e_ose"] if is_ose else 0.0)
+                                    pts += bareme_audit["pts_ecart"] + (
+                                        bareme_audit["pts_e_ose"] if is_ose else 0.0
+                                    )
                                 total_calcule += pts
                         total_calcule = round(total_calcule, 2)
                         ecart = round(total_calcule - total_stocke, 2)
@@ -2187,7 +2215,10 @@ elif st.session_state.onglet_actif == "⚙️" and st.session_state.is_admin:
                         st.warning(
                             f"⚠️ {len(matchs_en_ecart)} match(s) de la journée {j_sel} présentent un écart calculé/stocké ou des doublons."
                         )
-                        if st.button(f"🛠️ Recalculer et persister les {len(matchs_en_ecart)} match(s) en alerte", key=f"fix_j_{j_sel}"):
+                        if st.button(
+                            f"🛠️ Recalculer et persister les {len(matchs_en_ecart)} match(s) en alerte",
+                            key=f"fix_j_{j_sel}",
+                        ):
                             maj_tot = 0
                             for mid in matchs_en_ecart:
                                 res = persister_points_match_termine(supabase, mid, bareme_audit)
