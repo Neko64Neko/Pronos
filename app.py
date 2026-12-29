@@ -445,14 +445,6 @@ else:
         val_str = str(val).strip().lower()
         return val_str in ["draw", "match nul", "nul", "n", "x", "egalite", "égalité"]
 
-    # Statuts retenus pour le calcul (sera étendu aux statuts LIVE à l'Étape 4)
-    statuts_termines_calcul = {"ended", "ft", "finished", "closed"}
-    STATUTS_LIVE = {
-        "live", "inprogress", "in progress", "ht", "halftime", "half-time",
-        "1st_half", "2nd_half", "break", "extra_time", "et"
-    }
-    STATUTS_A_VENIR = {"notstarted", "not started", "ns", "scheduled", "postponed", "cancelled", "canceled"}
-
     try:
         tous_les_joueurs = supabase.table("Joueurs").select("*").execute().data or []
         def fetch_all_rows(table_name, page_size=1000):
